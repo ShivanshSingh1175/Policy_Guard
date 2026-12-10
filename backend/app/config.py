@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "gemini-pro"
     LLM_TEMPERATURE: float = 0.7
     
+    # Firebase Configuration
+    FIREBASE_PROJECT_ID: Optional[str] = None
+    
     # Application Configuration
     APP_ENV: str = "development"
     DEBUG: bool = True

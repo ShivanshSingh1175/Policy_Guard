@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 from app.db import connect_to_mongo, close_mongo_connection
 from app.routes import (
-    policies, rules, scans, violations, test_llm, dashboard, 
+    policies, rules, scans, violations, dashboard, 
     auth, accounts, cases, analytics, data_import, dataset, ml
 )
 from app.routes import settings as settings_router
@@ -19,6 +19,20 @@ async def lifespan(app: FastAPI):
     """Handle startup and shutdown events"""
     # Startup
     await connect_to_mongo()
+    
+    # Initialize Firebase Admin SDK if project ID is configured
+    try:
+        import firebase_admin
+        from app.config import settings
+        
+        if settings.FIREBASE_PROJECT_ID and not firebase_admin._apps:
+            firebase_admin.initialize_app(options={"projectId": settings.FIREBASE_PROJECT_ID})
+            print(f"✅ Firebase Admin SDK initialized for project: {settings.FIREBASE_PROJECT_ID}")
+        elif not settings.FIREBASE_PROJECT_ID:
+            print("⚠️  Firebase Admin SDK not initialized (FIREBASE_PROJECT_ID not set)")
+    except ImportError:
+        print("⚠️  firebase-admin not installed, Firebase authentication disabled")
+    
     yield
     # Shutdown
     await close_mongo_connection()
@@ -56,7 +70,7 @@ app.include_router(settings_router.router, tags=["Settings"])
 app.include_router(data_import.router, prefix="/data", tags=["Data Import"])
 app.include_router(dataset.router, prefix="/dataset", tags=["Dataset Recommendations"])
 app.include_router(ml.router, prefix="/ml", tags=["Machine Learning"])
-app.include_router(test_llm.router, prefix="/test-llm", tags=["LLM Testing"])
+# SECURITY: Removed test_llm router - unauthenticated endpoints removed
 
 
 @app.get("/")

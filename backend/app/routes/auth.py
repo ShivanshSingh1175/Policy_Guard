@@ -175,19 +175,54 @@ async def get_current_user_info(current_user: TokenData = Depends(get_current_us
 @router.post("/firebase-login", response_model=LoginResponse)
 async def firebase_login(firebase_data: dict):
     """
-    Login with Firebase authentication token
+    Login with Firebase authentication token (SERVER-SIDE VERIFIED)
     """
     db = get_database()
     
     firebase_token = firebase_data.get("firebase_token")
-    email = firebase_data.get("email")
-    name = firebase_data.get("name")
     
-    if not firebase_token or not email:
-        raise HTTPException(status_code=400, detail="Firebase token and email required")
+    if not firebase_token:
+        raise HTTPException(status_code=400, detail="Firebase token required")
     
-    # Note: In production, verify the Firebase token using Firebase Admin SDK
-    # For now, we'll trust the token and create/login the user
+    # Verify Firebase Admin SDK is configured
+    try:
+        import firebase_admin
+        from firebase_admin import auth as firebase_auth
+        
+        # Check if Firebase is initialized
+        try:
+            firebase_admin.get_app()
+        except ValueError:
+            # Firebase not initialized
+            raise HTTPException(
+                status_code=503,
+                detail="Firebase authentication not configured on server"
+            )
+        
+        # SECURITY: Verify the token with Firebase Admin SDK
+        try:
+            decoded_token = firebase_auth.verify_id_token(firebase_token)
+        except Exception:
+            raise HTTPException(status_code=401, detail="Invalid or expired Firebase token")
+        
+        # SECURITY: Require verified email
+        email = decoded_token.get("email")
+        if not email or not decoded_token.get("email_verified", False):
+            raise HTTPException(
+                status_code=403,
+                detail="A verified email is required"
+            )
+        
+        # Get user info from verified token
+        name = decoded_token.get("name", email)
+        firebase_uid = decoded_token["uid"]
+        
+    except ImportError:
+        # firebase-admin not installed
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase authentication not configured on server"
+        )
     
     # Check if user exists
     user = await db.users.find_one({"email": email})
@@ -203,7 +238,7 @@ async def firebase_login(firebase_data: dict):
         company_result = await db.companies.insert_one(company_doc)
         company_id = str(company_result.inserted_id)
         
-        # Create user
+        # Create user with Firebase UID
         user_doc = {
             "email": email,
             "password_hash": "",  # No password for Firebase users
@@ -212,12 +247,27 @@ async def firebase_login(firebase_data: dict):
             "company_id": company_id,
             "created_at": datetime.utcnow(),
             "last_login": datetime.utcnow(),
-            "auth_provider": "firebase"
+            "auth_provider": "firebase",
+            "firebase_uid": firebase_uid
         }
         user_result = await db.users.insert_one(user_doc)
         user_id = str(user_result.inserted_id)
         company_name = company_doc["name"]
     else:
+        # Verify Firebase UID matches (prevent account takeover)
+        if user.get("firebase_uid") and user.get("firebase_uid") != firebase_uid:
+            raise HTTPException(
+                status_code=403,
+                detail="Firebase account mismatch. Contact support."
+            )
+        
+        # Update Firebase UID if not set (migration)
+        if not user.get("firebase_uid"):
+            await db.users.update_one(
+                {"_id": user["_id"]},
+                {"$set": {"firebase_uid": firebase_uid}}
+            )
+        
         # Update last login
         await db.users.update_one(
             {"_id": user["_id"]},

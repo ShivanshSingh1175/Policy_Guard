@@ -81,5 +81,32 @@ def test_unauthorized_model_training(test_client):
     assert response.status_code == 401
 
 
+def test_firebase_forged_token_with_victim_email_rejected(test_client):
+    """Forged Firebase token should be rejected even with real email"""
+    from unittest.mock import patch
+    
+    with patch("firebase_admin.get_app"), \
+         patch("firebase_admin.auth.verify_id_token", side_effect=ValueError("bad")):
+        response = test_client.post(
+            "/auth/firebase-login",
+            json={"firebase_token": "fake", "email": "victim@example.com"}
+        )
+    assert response.status_code == 401
+
+
+def test_firebase_unverified_email_rejected(test_client):
+    """Firebase token with unverified email should be rejected"""
+    from unittest.mock import patch
+    
+    with patch("firebase_admin.get_app"), \
+         patch("firebase_admin.auth.verify_id_token",
+               return_value={"email": "a@example.com", "email_verified": False, "uid": "u1"}):
+        response = test_client.post(
+            "/auth/firebase-login",
+            json={"firebase_token": "x"}
+        )
+    assert response.status_code == 403
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

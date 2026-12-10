@@ -45,3 +45,6 @@ Thumbs.db
 # Misc
 .cache/
 .temp/
+gitleaks-report.json
+gitleaks-dir-report.json
+gitleaks-history-report.json
